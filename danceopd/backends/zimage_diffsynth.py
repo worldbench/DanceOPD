@@ -26,6 +26,7 @@ from danceopd.core.loss import velocity_mse
 from danceopd.core.methods import flowopd_query_indices, get_method, query_indices
 from danceopd.core.rollout import FlowState
 from danceopd.core.timestep import cfg_target, rollout_grid
+from danceopd.data.image import image_crop_and_resize
 
 
 def _dtype(name: str):
@@ -54,6 +55,7 @@ class ZImageBackend(DanceOPDBackend):
         self.optimizer = None
         self.teachers: dict[str, Any] = {}
         self.trainable_params = []
+        self._image_processor = None
 
     def prepare(self) -> None:
         self._ensure_modelscope_compat()
@@ -252,7 +254,12 @@ class ZImageBackend(DanceOPDBackend):
             "ZImageBackend._encode_prompt for your DiffSynth version."
         )
 
-    def _latent_shape(self) -> tuple[int, int, int, int]:
+    def _latent_shape(self, image_latents=None) -> tuple[int, int, int, int]:
+        if image_latents:
+            source_shape = tuple(int(x) for x in image_latents[0].shape)
+            if len(source_shape) != 4:
+                raise ValueError(f"Expected BCHW source-image latent, got shape={source_shape}")
+            return source_shape
         height = int(self.cfg.training.height or self.cfg.training.resolution)
         width = int(self.cfg.training.width or self.cfg.training.resolution)
         latent_channels = int(self.cfg.training.get("latent_channels", 16))
@@ -337,7 +344,9 @@ class ZImageBackend(DanceOPDBackend):
         if len(timesteps) == steps:
             timesteps = torch.cat([timesteps, torch.zeros_like(timesteps[:1])])
         idx = rollout_grid(len(timesteps), steps)
-        latents = torch.randn(self._latent_shape(), device=self.device, dtype=self.torch_dtype)
+        # T2I uses the configured evaluation/default resolution.  Edit routes
+        # instead inherit H/W directly from the dynamically preprocessed source.
+        latents = torch.randn(self._latent_shape(image_latents), device=self.device, dtype=self.torch_dtype)
         trajectory: list[FlowState] = []
         for pos in range(steps):
             ts_index = idx[pos]
@@ -440,21 +449,32 @@ class ZImageBackend(DanceOPDBackend):
         return total / count
 
     @staticmethod
-    def _load_source_image(path: str):
+    def _load_image(path: str):
         from PIL import Image
 
         return Image.open(path).convert("RGB")
 
+    # Backward-compatible private alias for callers of the pre-0.2 helper.
+    _load_source_image = _load_image
+
+    def _preprocess_image(self, image_or_path):
+        """Load -> RGB -> DiffSynth crop/resize, shared by source and target."""
+        image = self._load_image(image_or_path) if isinstance(image_or_path, (str, os.PathLike)) else image_or_path
+        image = image.convert("RGB")
+        if getattr(self, "_image_processor", None) is None:
+            height = self.cfg.training.get("height")
+            width = self.cfg.training.get("width")
+            self._image_processor = image_crop_and_resize(
+                height=int(height) if height is not None else None,
+                width=int(width) if width is not None else None,
+                max_pixels=int(self.cfg.training.max_pixels),
+                height_division_factor=16,
+                width_division_factor=16,
+            )
+        return self._image_processor(image)
+
     @torch.no_grad()
-    def _encode_source_image(self, image_or_path):
-        image = (
-            self._load_source_image(image_or_path)
-            if isinstance(image_or_path, (str, os.PathLike))
-            else image_or_path
-        )
-        height = int(self.cfg.training.height or self.cfg.training.resolution)
-        width = int(self.cfg.training.width or self.cfg.training.resolution)
-        image = image.resize((width, height))
+    def _encode_preprocessed_image(self, image):
         # DiffSynth releases expose either pipeline.encode_image or a VAE
         # encoder. Keep both explicit so API drift fails with a useful message.
         if hasattr(self.pipe, "encode_image"):
@@ -469,6 +489,12 @@ class ZImageBackend(DanceOPDBackend):
             latent = latent[0]
         return latent.to(self.device, dtype=self.torch_dtype)
 
+    def _encode_image(self, image_or_path):
+        return self._encode_preprocessed_image(self._preprocess_image(image_or_path))
+
+    # Source and off-policy target images intentionally use the same path.
+    _encode_source_image = _encode_image
+
     def _renoise(self, x0: torch.Tensor, timestep: torch.Tensor) -> torch.Tensor:
         scheduler = self.pipe.scheduler
         noise = torch.randn_like(x0)
@@ -478,9 +504,9 @@ class ZImageBackend(DanceOPDBackend):
         return ((1.0 - t) * x0.float() + t * noise.float()).to(self.torch_dtype)
 
     def compute_loss(self, sample, route) -> torch.Tensor:
-        edit_image = self._load_source_image(sample.source_image) if sample.source_image else None
+        edit_image = self._preprocess_image(sample.source_image) if sample.source_image else None
         prompt_embeds = self._encode_prompt(sample.prompt, edit_image=edit_image)
-        image_latents = [self._encode_source_image(edit_image)] if edit_image is not None else None
+        image_latents = [self._encode_preprocessed_image(edit_image)] if edit_image is not None else None
         teacher = self.teachers[route.teacher]
         method = get_method(self.cfg.training.method)
         raw_student = self.accelerator.unwrap_model(self.student)
@@ -499,9 +525,9 @@ class ZImageBackend(DanceOPDBackend):
 
         if method.state_source == "offline":
             if sample.target_image:
-                x0 = self._encode_source_image(sample.target_image)
+                x0 = self._encode_image(sample.target_image)
             else:
-                x0 = torch.randn(self._latent_shape(), device=self.device, dtype=self.torch_dtype)
+                x0 = torch.randn(self._latent_shape(image_latents), device=self.device, dtype=self.torch_dtype)
             timesteps = self._timesteps()
             indices = query_indices(method, len(timesteps), int(self.cfg.training.k), str(self.cfg.training.query_bias))
             states = [FlowState(latents=self._renoise(x0, timesteps[i]).detach(), timestep=timesteps[i].detach()) for i in indices]

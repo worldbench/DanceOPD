@@ -137,6 +137,9 @@ class CoreTests(unittest.TestCase):
             with self.subTest(config=path.name):
                 cfg = load_config(str(path))
                 validate_config(cfg)
+                self.assertEqual(cfg.training.max_pixels, 589824)
+                self.assertIsNone(cfg.training.height)
+                self.assertIsNone(cfg.training.width)
                 if cfg.training.method == "diffusionopd":
                     self.assertEqual(cfg.training.rollout_steps, 16)
                     self.assertEqual(len(cfg.routing.accumulation_groups), 2)
@@ -178,6 +181,18 @@ class CoreTests(unittest.TestCase):
         cfg = load_config(str(root / "configs/public/zimage.yaml"))
         self.assertNotEqual(cfg.student.init, cfg.teachers[0].get("lora_dir"))
         self.assertIsNone(cfg.teachers[0].get("lora_dir"))
+
+    def test_dynamic_resolution_defaults(self):
+        cfg = load_config(None)
+        self.assertEqual(cfg.training.resolution, 1024)
+        self.assertEqual(cfg.training.max_pixels, 589824)
+        self.assertIsNone(cfg.training.height)
+        self.assertIsNone(cfg.training.width)
+        validate_config(cfg)
+
+        cfg.training.height = 768
+        with self.assertRaisesRegex(ValueError, "both be set"):
+            validate_config(cfg)
 
     def test_public_sd35_flowopd_recipe(self):
         root = Path(__file__).resolve().parents[1]

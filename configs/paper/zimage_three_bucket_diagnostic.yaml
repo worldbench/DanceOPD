@@ -27,6 +27,9 @@ training:
   method: danceopd
   output_dir: null
   resolution: 1024
+  height: null
+  width: null
+  max_pixels: 589824
   rollout_steps: 16
   k: 1
   query_bias: low_t

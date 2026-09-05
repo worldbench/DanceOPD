@@ -37,6 +37,7 @@ training:
   resolution: 1024
   height: null
   width: null
+  max_pixels: 589824
   latent_channels: 16
   latent_downsample_factor: 8
   rollout_steps: 16

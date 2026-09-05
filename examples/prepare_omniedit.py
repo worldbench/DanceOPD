@@ -213,6 +213,7 @@ def _image_payload(value: Any) -> Any:
 
 
 def _materialize_image(value: Any, destination: Path) -> str:
+    """Decode, convert to RGB, and save JPEG without resizing or cropping."""
     payload = _image_payload(value)
     if payload is None:
         return ""
@@ -223,6 +224,8 @@ def _materialize_image(value: Any, destination: Path) -> str:
         image = payload
     else:
         image = Image.open(payload)
+    # Spatial preprocessing belongs to the training backend so every method
+    # sees the same dynamic-resolution image. Preserve the original dimensions.
     image.convert("RGB").save(destination, format="JPEG", quality=95)
     return str(destination)
 

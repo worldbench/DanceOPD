@@ -202,7 +202,7 @@ pip install -e ".[all,smoke,data]"
 
 The Z-Image backend additionally imports `diffsynth.pipelines.z_image`. Install DiffSynth-Studio following its upstream Z-Image instructions before running full Z-Image training. The config dry-run does not need DiffSynth-Studio.
 Release validation used DiffSynth-Studio `2.1.2` at commit
-`6343deda06b3e09efc9b1ce23c135c35a341d143`.
+[`6343deda06b3e09efc9b1ce23c135c35a341d143`](https://github.com/modelscope/DiffSynth-Studio/commit/6343deda06b3e09efc9b1ce23c135c35a341d143).
 
 Configure Accelerate if you use distributed training:
 
@@ -368,9 +368,12 @@ python examples/prepare_omniedit.py \
   --max-rows 1000
 ```
 
-HF input streams by default. The helper materializes source/target JPEGs and
-emits `local_edit`/`global_edit` buckets; the trainer checks all buckets and
-image paths before loading model weights. It recognizes the official
+HF input streams by default. The helper reads source/target images, converts
+them to RGB, saves JPEGs at their original dimensions, and emits
+`local_edit`/`global_edit` buckets. It never resizes or crops images: spatial
+preprocessing is performed once in the training backend for DanceOPD,
+DiffusionOPD, and FlowOPD. The trainer checks all buckets and image paths before
+loading model weights. The helper recognizes the official
 `src_img`, `edited_img`, `edited_prompt_list`, `task`, `o_score`, and
 `omni_edit_id` fields. Style/background/environment-like tasks map to
 `global_edit`; other edits map to `local_edit`. Override ambiguous categories:
@@ -421,7 +424,10 @@ Key default recipe:
 ```yaml
 training:
   method: danceopd
-  resolution: 1024
+  resolution: 1024       # prompt-only T2I/evaluation default
+  height: null           # dynamic edit resolution
+  width: null
+  max_pixels: 589824
   rollout_steps: 16
   k: 1
   query_bias: low_t
@@ -578,4 +584,17 @@ Useful docs:
 
 ## 🙏 Acknowledgements
 
-This repository builds on PyTorch, Accelerate, Diffusers, PEFT, DiffSynth-Studio, Stable Diffusion 3.5, and Z-Image.
+The public implementation, particularly the Z-Image backend integration and
+dynamic-resolution image pipeline, takes its primary engineering reference
+from [DiffSynth-Studio](https://github.com/modelscope/DiffSynth-Studio).
+
+We gratefully acknowledge the following open-source projects and model
+repositories:
+
+- [PyTorch](https://github.com/pytorch/pytorch)
+- [Hugging Face Accelerate](https://github.com/huggingface/accelerate)
+- [Hugging Face Diffusers](https://github.com/huggingface/diffusers)
+- [Hugging Face PEFT](https://github.com/huggingface/peft)
+- [DiffSynth-Studio](https://github.com/modelscope/DiffSynth-Studio)
+- [Stable Diffusion 3.5](https://github.com/Stability-AI/sd3.5)
+- [Z-Image](https://github.com/Tongyi-MAI/Z-Image)

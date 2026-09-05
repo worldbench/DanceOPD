@@ -19,8 +19,8 @@ class PrepareOmniEditTests(unittest.TestCase):
             work = Path(directory)
             source = work / "source.png"
             target = work / "target.png"
-            Image.new("RGB", (8, 8), "red").save(source)
-            Image.new("RGB", (8, 8), "blue").save(target)
+            Image.new("RGBA", (37, 19), "red").save(source)
+            Image.new("RGBA", (37, 19), "blue").save(target)
             metadata = work / "rows.json"
             metadata.write_text(json.dumps([{
                 "omni_edit_id": "sample-1",
@@ -49,6 +49,12 @@ class PrepareOmniEditTests(unittest.TestCase):
             self.assertEqual(row["prompt"], "turn it into watercolor")
             self.assertTrue((output.parent / row["source_image"]).is_file())
             self.assertTrue((output.parent / row["target_image"]).is_file())
+            with Image.open(output.parent / row["source_image"]) as saved_source:
+                self.assertEqual(saved_source.mode, "RGB")
+                self.assertEqual(saved_source.size, (37, 19))
+            with Image.open(output.parent / row["target_image"]) as saved_target:
+                self.assertEqual(saved_target.mode, "RGB")
+                self.assertEqual(saved_target.size, (37, 19))
 
     def test_zero_usable_rows_fails(self):
         root = Path(__file__).resolve().parents[1]

@@ -6,6 +6,13 @@ silently replaced. A placeholder marked `unspecified_main_table` means that the
 manuscript does not state that initialization for the corresponding main-table
 run; users must supply the checkpoint used by their reproduction.
 
+All Z-Image configs use dynamic edit resolution (`height: null`, `width: null`,
+`max_pixels: 589824`) with DiffSynth's aspect-preserving, 16-aligned
+`ImageCropAndResize` path. `resolution: 1024` is the prompt-only T2I and
+evaluation default, not an instruction to stretch every training image to a
+square. The manuscript explicitly uses 1024x1024 for evaluation but does not
+state that training images are fixed-resized to 1024x1024.
+
 - `zimage_t2i_edit.yaml`: main T2I + joint-Edit two-bucket experiment.
 - `zimage_edit_fusion.yaml`: main Local + Global two-bucket experiment.
 - `zimage_three_bucket_diagnostic.yaml`: three-bucket diagnostic only.

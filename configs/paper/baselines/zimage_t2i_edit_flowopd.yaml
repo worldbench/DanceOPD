@@ -30,6 +30,9 @@ training:
   method: flowopd
   output_dir: null
   resolution: 1024
+  height: null
+  width: null
+  max_pixels: 589824
   rollout_steps: 16
   lr: 2.0e-4
   grad_accum: 1

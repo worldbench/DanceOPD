@@ -68,6 +68,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "resolution": 1024,
         "height": None,
         "width": None,
+        "max_pixels": 589824,
         "rollout_steps": 16,
         "k": 1,
         "query_bias": "low_t",
@@ -224,6 +225,12 @@ def validate_config(cfg: Config) -> None:
         raise ValueError("training.flowopd_group_size must be >= 1")
     if int(cfg.training.get("rollout_steps", 16)) < 1:
         raise ValueError("training.rollout_steps must be >= 1")
+    if int(cfg.training.get("max_pixels", 589824)) < 1:
+        raise ValueError("training.max_pixels must be >= 1")
+    height = cfg.training.get("height")
+    width = cfg.training.get("width")
+    if (height is None) != (width is None):
+        raise ValueError("training.height and training.width must either both be set or both be null")
     if int(cfg.training.get("grad_accum", 1)) < 1:
         raise ValueError("training.grad_accum must be >= 1")
     mar_teacher = cfg.training.get("flowopd_mar_teacher")
