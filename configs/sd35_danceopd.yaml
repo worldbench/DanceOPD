@@ -36,6 +36,7 @@ training:
   height: null
   width: null
   rollout_steps: 16
+  rollout_mode: query_prefix  # full | query_prefix (DanceOPD only)
   k: 1
   query_bias: low_t     # low_t | mid_t | high_t | uniform | stratified
   lr: 2.0e-4

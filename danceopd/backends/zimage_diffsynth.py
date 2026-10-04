@@ -333,9 +333,18 @@ class ZImageBackend(DanceOPDBackend):
     def _rollout(
         self, model, prompt_embeds, image_latents=None, *, stochastic: bool = False,
         cfg_scale: float = 1.0, uncond_embeds=None,
+        selected_indices: list[int] | None = None,
     ) -> tuple[list[FlowState], torch.Tensor]:
-        timesteps = self._timesteps()
+        """Return a full trajectory, or only selected pre-update ODE states."""
         steps = int(self.cfg.training.rollout_steps)
+        selected = set(selected_indices) if selected_indices is not None else None
+        if selected is not None:
+            if stochastic:
+                raise ValueError("Query-prefix requires a deterministic ODE rollout")
+            if not selected or min(selected) < 0 or max(selected) >= steps:
+                raise ValueError("Query indices must be non-empty and within rollout_steps")
+        stop_index = max(selected) if selected is not None else None
+        timesteps = self._timesteps()
         # Need steps+1 boundaries. The old implementation constructed only
         # `steps` points and then invented a final zero, duplicating/skipping a
         # scheduler state for 16-step runs.
@@ -352,6 +361,11 @@ class ZImageBackend(DanceOPDBackend):
             ts_index = idx[pos]
             t_cur = timesteps[ts_index]
             t_next = timesteps[idx[pos + 1]]
+            if selected is not None:
+                if pos in selected:
+                    trajectory.append(FlowState(latents=latents.detach().clone(), timestep=t_cur.detach().clone()))
+                if pos == stop_index:
+                    break
             v = self._cfg_velocity(
                 model, latents, t_cur, prompt_embeds, image_latents,
                 scale=cfg_scale, uncond_embeds=uncond_embeds,
@@ -376,7 +390,8 @@ class ZImageBackend(DanceOPDBackend):
                 ))
                 latents = next_latents
             else:
-                trajectory.append(FlowState(latents=latents.detach().clone(), timestep=t_cur.detach().clone()))
+                if selected is None:
+                    trajectory.append(FlowState(latents=latents.detach().clone(), timestep=t_cur.detach().clone()))
                 latents = latents + dt * v
             latents = latents.to(self.torch_dtype)
         return trajectory, latents.detach()
@@ -532,12 +547,21 @@ class ZImageBackend(DanceOPDBackend):
             indices = query_indices(method, len(timesteps), int(self.cfg.training.k), str(self.cfg.training.query_bias))
             states = [FlowState(latents=self._renoise(x0, timesteps[i]).detach(), timestep=timesteps[i].detach()) for i in indices]
         else:
+            selected_indices = None
+            if method.name == "danceopd" and self.cfg.training.rollout_mode == "query_prefix":
+                selected_indices = query_indices(
+                    method, int(self.cfg.training.rollout_steps), int(self.cfg.training.k), str(self.cfg.training.query_bias),
+                )
             trajectory, _ = self._rollout(
                 raw_student, prompt_embeds, image_latents, stochastic=method.stochastic_rollout,
                 cfg_scale=student_cfg_scale, uncond_embeds=uncond_embeds,
+                selected_indices=selected_indices,
             )
-            indices = query_indices(method, len(trajectory), int(self.cfg.training.k), str(self.cfg.training.query_bias))
-            states = [trajectory[i] for i in indices]
+            if selected_indices is None:
+                indices = query_indices(method, len(trajectory), int(self.cfg.training.k), str(self.cfg.training.query_bias))
+                states = [trajectory[i] for i in indices]
+            else:
+                states = trajectory
 
         total = None
         for state in states:

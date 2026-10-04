@@ -44,6 +44,8 @@
 
 ---
 
+🔥 Added `query_prefix`: sample queries in advance, follow the original time grid, and stop at the last query state, theoretically reducing rollout forwards by **31.7%**.
+
 ## 📌 Abstract
 
 Modern image generation systems increasingly need one deployed model to combine multiple capabilities: text-to-image generation, local editing, global transformations, style or realism absorption, and operator behaviors such as classifier-free guidance. A naive mixture of data or weights often creates interference: the student may improve one capability while losing another.
@@ -87,8 +89,8 @@ Minimal pseudocode:
 ```python
 route = router.sample()                         # hard route: choose teacher m
 sample = dataset.sample(route.dataset)          # then draw (x,c) ~ D_m
-trajectory = rollout(student, sample)           # current student trajectory
-state = sample_low_noise_state(trajectory)      # default: K = 1
+query_index = sample_low_noise_index(rollout_steps)  # default: K = 1
+state = rollout_to_query(student, sample, query_index)  # original scheduler grid
 
 with torch.no_grad():
     target = teacher[route].velocity(state, sample)
@@ -262,6 +264,8 @@ Paper-aligned templates:
 The separate `offpolicy` ablation performs no rollout: it forward-noises a
 dataset target latent for edit rows or a random endpoint for prompt-only T2I.
 
+DanceOPD defaults to `training.rollout_mode=query_prefix`; multiple queries stop at the largest selected index. Set `training.rollout_mode=full` for the original execution. DiffusionOPD and FlowOPD keep full rollouts; `offpolicy` uses none. The 31.7% estimate concerns rollout forwards, not total training time. Skipping stochastic forwards may change RNG progression.
+
 ### Optional CFG-field absorption
 
 CFG absorption is an ordinary training option, not a separate experiment
@@ -429,6 +433,7 @@ training:
   width: null
   max_pixels: 589824
   rollout_steps: 16
+  rollout_mode: query_prefix
   k: 1
   query_bias: low_t
   lr: 2.0e-4

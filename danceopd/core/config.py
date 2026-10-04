@@ -70,6 +70,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "width": None,
         "max_pixels": 589824,
         "rollout_steps": 16,
+        # Only DanceOPD uses query-prefix; dense/SDE methods keep full rollouts.
+        "rollout_mode": "query_prefix",
         "k": 1,
         "query_bias": "low_t",
         "lr": 2.0e-4,
@@ -208,6 +210,8 @@ def validate_config(cfg: Config) -> None:
     from danceopd.core.methods import get_method
 
     method = get_method(cfg.training.method)
+    if cfg.training.rollout_mode not in ("full", "query_prefix"):
+        raise ValueError("training.rollout_mode must be full or query_prefix")
     if method.name == "danceopd" and int(cfg.training.k) < 1:
         raise ValueError("DanceOPD requires training.k >= 1")
     if str(cfg.routing.get("granularity", "optimizer_step")) != "optimizer_step":
@@ -248,6 +252,9 @@ def validate_config(cfg: Config) -> None:
 
 
 def print_config_summary(cfg: Config) -> str:
+    from danceopd.core.methods import get_method
+
+    rollout_mode = cfg.training.rollout_mode if get_method(cfg.training.method).name == "danceopd" else "full"
     routes = cfg.get_dotted("routing.routes", [])
     route_desc = ", ".join(
         f"{r.get('dataset', r.get('task', 'default'))}->{r.get('teacher')}:{r.get('weight', 1.0)}" for r in routes
@@ -255,6 +262,7 @@ def print_config_summary(cfg: Config) -> str:
     return (
         f"backend={cfg.backend} method={cfg.training.method} "
         f"K={cfg.training.k} rollout={cfg.training.rollout_steps} "
+        f"rollout_mode={rollout_mode} "
         f"bias={cfg.training.query_bias} routes=[{route_desc}] "
         f"cfg=T{cfg.training.teacher_cfg_scale:g}/S{cfg.training.student_cfg_scale:g} "
         f"lr={cfg.training.lr} grad_accum={cfg.training.grad_accum} "
